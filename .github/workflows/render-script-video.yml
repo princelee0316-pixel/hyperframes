@@ -1,0 +1,115 @@
+# Manual script-to-video render. Actions → "Render Script Video" → Run workflow.
+# Uses the published HyperFrames CLI (same 0.10.10 line as this repo), system FFmpeg,
+# and free Edge TTS. No API key. The MP4 is uploaded as an artifact.
+
+name: Render Script Video
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "영상 제목 (비워 두면 대본 파일의 제목)"
+        required: false
+        default: ""
+        type: string
+      script_text:
+        description: "대본. 장면은 | 로 구분. 예: 제목 :: 읽을 문장 | 다음 장면"
+        required: false
+        default: ""
+        type: string
+      script_file:
+        description: "대본 JSON 경로 (script_text가 비어 있을 때 사용)"
+        required: false
+        default: my-videos/sample-script.json
+        type: string
+      aspect_ratio:
+        description: "화면 비율. 9:16 쇼츠/릴스, 16:9 유튜브"
+        required: true
+        type: choice
+        options:
+          - "9:16"
+          - "16:9"
+        default: "9:16"
+      voice:
+        description: "내레이션 음성. none 이면 자막만"
+        required: true
+        type: choice
+        options:
+          - ko-KR-SunHiNeural
+          - ko-KR-InJoonNeural
+          - en-US-AriaNeural
+          - en-US-GuyNeural
+          - none
+        default: ko-KR-SunHiNeural
+      quality:
+        description: "화질. draft는 빠르고 looks는 글자가 더 선명합니다"
+        required: true
+        type: choice
+        options:
+          - draft
+          - looks
+        default: draft
+
+jobs:
+  render:
+    name: Render MP4
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install FFmpeg
+        uses: ./.github/actions/install-ffmpeg-linux
+
+      - name: Install edge-tts
+        run: |
+          set -euo pipefail
+          if ! python3 -c "import ensurepip" >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y python3-venv
+          fi
+          python3 -m venv "$RUNNER_TEMP/tts"
+          "$RUNNER_TEMP/tts/bin/pip" install --disable-pip-version-check edge-tts
+          echo "$RUNNER_TEMP/tts/bin" >> "$GITHUB_PATH"
+
+      - name: Install HyperFrames browser
+        env:
+          CI: "true"
+          HYPERFRAMES_AGENT: "1"
+          HYPERFRAMES_NO_TELEMETRY: "1"
+        run: npx --yes hyperframes@0.10.10 browser ensure
+
+      - name: Build and render
+        env:
+          CI: "true"
+          HYPERFRAMES_AGENT: "1"
+          HYPERFRAMES_NO_TELEMETRY: "1"
+          HF_TITLE: ${{ inputs.title }}
+          HF_SCRIPT_TEXT: ${{ inputs.script_text }}
+          HF_SCRIPT_FILE: ${{ inputs.script_file }}
+          HF_ASPECT_RATIO: ${{ inputs.aspect_ratio }}
+          HF_VOICE: ${{ inputs.voice }}
+          HF_QUALITY: ${{ inputs.quality }}
+        run: |
+          set -euo pipefail
+          node scripts/build-script-video.mjs \
+            --render \
+            --workers 1 \
+            --output "$GITHUB_WORKSPACE/my-videos/.build/script-video.mp4"
+
+      - name: Upload MP4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: script-video
+          path: my-videos/.build/script-video.mp4
+          if-no-files-found: error
+          retention-days: 14
