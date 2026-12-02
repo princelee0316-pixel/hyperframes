@@ -201,3 +201,8 @@ chrome/
 # Python bytecode from running skill scripts
 __pycache__/
 *.pyc
+
+# Script-to-video pipeline outputs (projects, narration, MP4s). Keep sample JSON.
+my-videos/.build/
+my-videos/.cache/
+my-videos/.venv/
